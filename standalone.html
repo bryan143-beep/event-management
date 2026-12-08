@@ -1,0 +1,1572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EventFlow | Minimalist Event Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- React & Babel Standalone -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    :root {
+      --bg-main: #0b0c0e;
+      --bg-surface: #121418;
+      --bg-surface-elevated: #181b21;
+      --bg-subtle: #20242c;
+      --border-color: #232730;
+      --border-light: #2d323e;
+      --text-main: #f4f5f7;
+      --text-muted: #9aa1b0;
+      --text-dim: #636b7c;
+      --accent: #f4f5f7;
+      --accent-contrast: #0b0c0e;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    [data-theme='light'] {
+      --bg-main: #f8f9fa;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: #f1f3f5;
+      --bg-subtle: #e9ecef;
+      --border-color: #dee2e6;
+      --border-light: #ced4da;
+      --text-main: #1a1e24;
+      --text-muted: #495057;
+      --text-dim: #868e96;
+      --accent: #1a1e24;
+      --accent-contrast: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    code, pre, .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 9999px; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-contrast);
+      padding: 9px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+
+    .btn-secondary {
+      background: var(--bg-surface-elevated);
+      color: var(--text-main);
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .btn-secondary:hover { background: var(--bg-subtle); border-color: var(--border-light); }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.1);
+      color: #ef4444;
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.2); }
+
+    .input-minimal {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 10px 14px;
+      font-size: 13px;
+      border-radius: var(--radius-sm);
+      outline: none;
+      width: 100%;
+      transition: border-color 0.15s ease;
+    }
+    .input-minimal:focus { border-color: var(--text-dim); }
+    .input-minimal::placeholder { color: var(--text-dim); }
+
+    .badge-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 9999px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      border: 1px solid var(--border-color);
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // --- API CLIENT (SYNCED WITH SQLITE DATABASE) ---
+    const api = {
+      async login(email, password) {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to sign in');
+        return data.user;
+      },
+      async signup(userData) {
+        const res = await fetch('/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(userData)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to create account');
+        return data.user;
+      },
+      async getEvents() {
+        const res = await fetch('/api/events');
+        return res.json();
+      },
+      async createEvent(eventData) {
+        const res = await fetch('/api/events', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(eventData)
+        });
+        return res.json();
+      },
+      async deleteEvent(id) {
+        await fetch(`/api/events/${id}`, { method: 'DELETE' });
+      },
+      async getBookings() {
+        const res = await fetch('/api/bookings');
+        return res.json();
+      },
+      async createBooking(bookingData) {
+        const res = await fetch('/api/bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bookingData)
+        });
+        return res.json();
+      },
+      async cancelBooking(id) {
+        await fetch(`/api/bookings/${id}/cancel`, { method: 'PATCH' });
+      },
+      async toggleReminder(id, enabled, timing) {
+        await fetch(`/api/bookings/${id}/reminder`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled, timing })
+        });
+      },
+      async getNotifications() {
+        const res = await fetch('/api/notifications');
+        return res.json();
+      },
+      async markNotificationRead(id) {
+        await fetch(`/api/notifications/${id}/read`, { method: 'PATCH' });
+      },
+      async getUsers() {
+        const res = await fetch('/api/auth/users');
+        return res.json();
+      },
+      async resetDB() {
+        await fetch('/api/reset', { method: 'POST' });
+      }
+    };
+
+    function App() {
+      const [currentUser, setCurrentUser] = useState(() => {
+        const saved = localStorage.getItem('ef_user_session');
+        return saved ? JSON.parse(saved) : null;
+      });
+
+      const [events, setEvents] = useState([]);
+      const [bookings, setBookings] = useState([]);
+      const [notifications, setNotifications] = useState([]);
+      const [users, setUsers] = useState([]);
+      const [theme, setTheme] = useState('dark');
+
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+      const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+      const [selectedEventForBooking, setSelectedEventForBooking] = useState(null);
+      const [selectedBookingForPass, setSelectedBookingForPass] = useState(null);
+
+      // Fetch fresh records from SQLite DB
+      const loadAllData = async () => {
+        try {
+          const [evs, bkgs, notifs] = await Promise.all([
+            api.getEvents(),
+            api.getBookings(),
+            api.getNotifications()
+          ]);
+          setEvents(evs);
+          setBookings(bkgs);
+          setNotifications(notifs);
+
+          if (currentUser?.role === 'admin') {
+            const uList = await api.getUsers();
+            setUsers(uList);
+          }
+        } catch (err) {
+          console.error('Error fetching database data:', err);
+        }
+      };
+
+      useEffect(() => {
+        loadAllData();
+      }, [currentUser]);
+
+      useEffect(() => {
+        document.documentElement.setAttribute('data-theme', theme);
+      }, [theme]);
+
+      // Handle Login
+      const handleLoginSuccess = (user) => {
+        setCurrentUser(user);
+        localStorage.setItem('ef_user_session', JSON.stringify(user));
+        // Direct to role-based dashboard upon login!
+        setActiveTab('dashboard');
+      };
+
+      // Handle Logout
+      const handleLogout = () => {
+        setCurrentUser(null);
+        localStorage.removeItem('ef_user_session');
+        setActiveTab('dashboard');
+      };
+
+      // Create Event
+      const handleCreateEvent = async (eventData) => {
+        await api.createEvent({
+          ...eventData,
+          organizerId: currentUser?.id,
+          organizerName: currentUser?.organization || currentUser?.name || 'Event Producer'
+        });
+        setIsCreateModalOpen(false);
+        await loadAllData();
+      };
+
+      // Delete Event
+      const handleDeleteEvent = async (id) => {
+        await api.deleteEvent(id);
+        await loadAllData();
+      };
+
+      // Book Tickets
+      const handleBookTickets = async ({ eventId, tierId, quantity, attendee, paymentInfo }) => {
+        const bkg = await api.createBooking({
+          eventId,
+          tierId,
+          quantity,
+          attendee,
+          paymentInfo,
+          userId: currentUser?.id
+        });
+        await loadAllData();
+        return bkg;
+      };
+
+      // Cancel Booking
+      const handleCancelBooking = async (bookingId) => {
+        await api.cancelBooking(bookingId);
+        await loadAllData();
+      };
+
+      // Toggle Reminder
+      const handleToggleReminder = async (bookingId, enabled) => {
+        await api.toggleReminder(bookingId, enabled, '24h_before');
+        await loadAllData();
+      };
+
+      const unreadCount = notifications.filter(n => !n.read).length;
+
+      return (
+        <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+
+          {/* NAVBAR */}
+          <header style={{
+            borderBottom: '1px solid var(--border-color)',
+            background: 'var(--bg-surface)',
+            position: 'sticky',
+            top: 0,
+            zIndex: 40,
+            backdropFilter: 'blur(8px)'
+          }}>
+            <div style={{
+              maxWidth: '1280px',
+              margin: '0 auto',
+              padding: '0 24px',
+              height: '64px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px'
+            }}>
+              {/* Brand Logo & Tag */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
+                <div
+                  onClick={() => setActiveTab('dashboard')}
+                  style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+                >
+                  <div style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: 'var(--text-main)',
+                    color: 'var(--bg-main)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 800,
+                    fontSize: '15px'
+                  }}>
+                    EF
+                  </div>
+                  <div>
+                    <span style={{ fontWeight: 700, fontSize: '16px', letterSpacing: '-0.02em', color: 'var(--text-main)' }}>
+                      EventFlow
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--text-dim)', marginLeft: '6px', fontWeight: 500 }}>
+                      SQLite
+                    </span>
+                  </div>
+                </div>
+
+                {/* Role Tabs */}
+                {currentUser && (
+                  <nav style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      onClick={() => setActiveTab('dashboard')}
+                      style={{
+                        background: activeTab === 'dashboard' ? 'var(--bg-subtle)' : 'transparent',
+                        color: activeTab === 'dashboard' ? 'var(--text-main)' : 'var(--text-muted)',
+                        border: 'none',
+                        padding: '7px 14px',
+                        borderRadius: '6px',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {currentUser.role === 'admin' ? '🛡️ Admin Center' : currentUser.role === 'event_admin' ? '📅 Organizer Studio' : '🎟️ Browse Events'}
+                    </button>
+
+                    {currentUser.role === 'user' && (
+                      <button
+                        onClick={() => setActiveTab('my-bookings')}
+                        style={{
+                          background: activeTab === 'my-bookings' ? 'var(--bg-subtle)' : 'transparent',
+                          color: activeTab === 'my-bookings' ? 'var(--text-main)' : 'var(--text-muted)',
+                          border: 'none',
+                          padding: '7px 14px',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          fontWeight: 500,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        My Bookings
+                      </button>
+                    )}
+                  </nav>
+                )}
+              </div>
+
+              {/* Right Controls */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                {/* Theme Toggle */}
+                <button
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                  title="Toggle Dark / Light Theme"
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-muted)',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {theme === 'dark' ? '☀️' : '🌙'}
+                </button>
+
+                {/* Notifications & Reminders Bell */}
+                {currentUser && (
+                  <button
+                    onClick={() => setIsNotificationsOpen(true)}
+                    title="Event Reminders"
+                    style={{
+                      position: 'relative',
+                      background: 'transparent',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-muted)',
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ⏰
+                    {unreadCount > 0 && (
+                      <span style={{
+                        position: 'absolute',
+                        top: '-3px',
+                        right: '-3px',
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '50%',
+                        background: 'var(--text-main)',
+                        color: 'var(--bg-main)',
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {/* User info & Logout */}
+                {currentUser ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '4px 10px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-color)'
+                    }}>
+                      <img src={currentUser.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'} alt="" style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover' }} />
+                      <div style={{ textAlign: 'left', lineHeight: 1.1 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 600 }}>{currentUser.name}</div>
+                        <div style={{ fontSize: '9px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>
+                          {currentUser.role === 'admin' ? 'Platform Admin' : currentUser.role === 'event_admin' ? 'Event Admin' : 'Attendee'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={handleLogout}
+                      className="btn-danger"
+                      title="Log out and return to Login"
+                    >
+                      🚪 Logout
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </header>
+
+          {/* MAIN BODY: EITHER SIMPLE LOGIN/SIGNUP OR DIRECTED DASHBOARD */}
+          <main style={{ flex: 1 }}>
+            {!currentUser ? (
+              /* SIMPLE LOGIN / SIGNUP PAGE */
+              <SimpleAuthPageView
+                onAuthSuccess={handleLoginSuccess}
+              />
+            ) : currentUser.role === 'admin' ? (
+              /* DIRECTED PLATFORM ADMIN DASHBOARD */
+              <AdminDashboardView
+                events={events}
+                bookings={bookings}
+                users={users}
+                onDeleteEvent={handleDeleteEvent}
+                onResetSeeds={async () => { await api.resetDB(); await loadAllData(); }}
+                onLogout={handleLogout}
+              />
+            ) : currentUser.role === 'event_admin' ? (
+              /* DIRECTED EVENT ADMIN / ORGANIZER DASHBOARD */
+              <OrganizerDashboardView
+                events={events}
+                bookings={bookings}
+                currentUser={currentUser}
+                onOpenCreate={() => setIsCreateModalOpen(true)}
+                onDeleteEvent={handleDeleteEvent}
+                onLogout={handleLogout}
+              />
+            ) : (
+              /* DIRECTED USER / ATTENDEE DASHBOARD */
+              <UserDashboardView
+                events={events}
+                bookings={bookings}
+                currentUser={currentUser}
+                currentTab={activeTab}
+                onBook={(evt) => setSelectedEventForBooking(evt)}
+                onViewPass={(bkg) => setSelectedBookingForPass(bkg)}
+                onCancelBooking={handleCancelBooking}
+                onToggleReminder={handleToggleReminder}
+                onLogout={handleLogout}
+              />
+            )}
+          </main>
+
+          {/* FOOTER */}
+          <footer style={{
+            borderTop: '1px solid var(--border-color)',
+            padding: '20px 24px',
+            background: 'var(--bg-surface)',
+            fontSize: '12px',
+            color: 'var(--text-dim)',
+            marginTop: 'auto'
+          }}>
+            <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div><strong>EventFlow</strong> • Backed by SQLite Database (`data/events.db`)</div>
+              <div>Direct Role Routing • Simulated Checkout • Automated Reminders</div>
+            </div>
+          </footer>
+
+          {/* MODALS */}
+          {selectedEventForBooking && (
+            <BookingModalView
+              event={selectedEventForBooking}
+              currentUser={currentUser}
+              onClose={() => setSelectedEventForBooking(null)}
+              onSubmitBooking={handleBookTickets}
+              onViewPass={(bkg) => { setSelectedEventForBooking(null); setSelectedBookingForPass(bkg); }}
+            />
+          )}
+
+          {selectedBookingForPass && (
+            <TicketPassModalView
+              booking={selectedBookingForPass}
+              onClose={() => setSelectedBookingForPass(null)}
+              onToggleReminder={handleToggleReminder}
+            />
+          )}
+
+          {isCreateModalOpen && (
+            <CreateEventModalView
+              onClose={() => setIsCreateModalOpen(false)}
+              onSubmit={handleCreateEvent}
+            />
+          )}
+
+          {isNotificationsOpen && (
+            <NotificationsDrawerView
+              notifications={notifications}
+              onClose={() => setIsNotificationsOpen(false)}
+              onMarkAllRead={async () => {
+                await Promise.all(notifications.map(n => api.markNotificationRead(n.id)));
+                await loadAllData();
+              }}
+              onDismiss={(id) => setNotifications(prev => prev.filter(n => n.id !== id))}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // --- SIMPLE LOGIN / SIGNUP PAGE COMPONENT ---
+    function SimpleAuthPageView({ onAuthSuccess }) {
+      const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+      const [name, setName] = useState('');
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [role, setRole] = useState('user'); // 'user' or 'event_admin'
+      const [organization, setOrganization] = useState('');
+      const [error, setError] = useState('');
+      const [isLoading, setIsLoading] = useState(false);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        setIsLoading(true);
+
+        try {
+          if (authMode === 'login') {
+            const user = await api.login(email, password);
+            onAuthSuccess(user);
+          } else {
+            const user = await api.signup({
+              name,
+              email,
+              password,
+              role,
+              organization
+            });
+            onAuthSuccess(user);
+          }
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setIsLoading(false);
+        }
+      };
+
+      // Quick demo auto-fill
+      const fillDemo = (demoEmail, demoPassword) => {
+        setAuthMode('login');
+        setEmail(demoEmail);
+        setPassword(demoPassword);
+        setError('');
+      };
+
+      return (
+        <div className="animate-fade-in" style={{ maxWidth: '440px', margin: '60px auto', padding: '0 20px' }}>
+          {/* Card */}
+          <div style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '14px',
+            padding: '32px 28px',
+            boxShadow: '0 20px 40px -15px rgba(0,0,0,0.5)'
+          }}>
+            {/* Logo & Heading */}
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <div style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: 'var(--text-main)',
+                color: 'var(--bg-main)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: '18px',
+                margin: '0 auto 12px'
+              }}>
+                EF
+              </div>
+              <h2 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-main)' }}>
+                {authMode === 'login' ? 'Sign In to EventFlow' : 'Create an Account'}
+              </h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {authMode === 'login'
+                  ? 'Enter your credentials to access your dashboard'
+                  : 'Register to book tickets or manage your events'}
+              </p>
+            </div>
+
+            {/* Toggle Tabs */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              background: 'var(--bg-subtle)',
+              borderRadius: '8px',
+              padding: '3px',
+              marginBottom: '20px'
+            }}>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setError(''); }}
+                style={{
+                  background: authMode === 'login' ? 'var(--bg-surface)' : 'transparent',
+                  color: authMode === 'login' ? 'var(--text-main)' : 'var(--text-muted)',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '7px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signup'); setError(''); }}
+                style={{
+                  background: authMode === 'signup' ? 'var(--bg-surface)' : 'transparent',
+                  color: authMode === 'signup' ? 'var(--text-main)' : 'var(--text-muted)',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '7px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {error && (
+              <div style={{
+                background: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.25)',
+                color: '#f87171',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                marginBottom: '16px'
+              }}>
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {authMode === 'signup' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    className="input-minimal"
+                    placeholder="e.g. John Doe"
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  className="input-minimal"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  className="input-minimal"
+                  placeholder="••••••••••••"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                />
+              </div>
+
+              {authMode === 'signup' && (
+                <>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Account Type (Directs to your Dashboard)
+                    </label>
+                    <select
+                      className="input-minimal"
+                      value={role}
+                      onChange={e => setRole(e.target.value)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <option value="user">🎟️ Attendee (I want to browse & book events)</option>
+                      <option value="event_admin">📅 Event Admin (I want to create & organize events)</option>
+                    </select>
+                  </div>
+
+                  {role === 'event_admin' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Organization / Brand Name
+                      </label>
+                      <input
+                        type="text"
+                        className="input-minimal"
+                        placeholder="e.g. TechPulse Events Global"
+                        value={organization}
+                        onChange={e => setOrganization(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="btn-primary"
+                style={{ width: '100%', padding: '11px', marginTop: '6px' }}
+              >
+                {isLoading
+                  ? 'Authenticating with Database...'
+                  : authMode === 'login' ? 'Sign In & Go to Dashboard →' : 'Create Account & Enter Dashboard →'}
+              </button>
+            </form>
+
+            {/* Quick Demo Credentials Footer */}
+            <div style={{ marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginBottom: '8px', textAlign: 'center' }}>
+                Quick Test Accounts (Click to auto-fill):
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => fillDemo('admin@eventflow.com', 'admin123')}
+                  style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  <span>🛡️ <strong>Admin</strong> (admin@eventflow.com)</span>
+                  <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>Password: admin123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fillDemo('marcus@techpulse.io', 'organizer123')}
+                  style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  <span>📅 <strong>Event Admin</strong> (marcus@techpulse.io)</span>
+                  <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>Password: organizer123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fillDemo('alex.rivera@gmail.com', 'user123')}
+                  style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  <span>🎟️ <strong>User Attendee</strong> (alex.rivera@gmail.com)</span>
+                  <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>Password: user123</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // --- VIEW: USER DASHBOARD ---
+    function UserDashboardView({ events, bookings, currentUser, currentTab, onBook, onViewPass, onCancelBooking, onToggleReminder, onLogout }) {
+      const [searchQuery, setSearchQuery] = useState('');
+      const [category, setCategory] = useState('All');
+      const [priceFilter, setPriceFilter] = useState('all');
+
+      const categories = ['All', 'Technology', 'Design', 'Finance', 'Startups', 'Workshops'];
+
+      const filteredEvents = events.filter(e => {
+        if (category !== 'All' && e.category !== category) return false;
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const match = e.title.toLowerCase().includes(q) || e.location.toLowerCase().includes(q) || e.description.toLowerCase().includes(q);
+          if (!match) return false;
+        }
+        const lowest = e.tiers ? Math.min(...e.tiers.map(t => t.price)) : 0;
+        if (priceFilter === 'free' && lowest > 0) return false;
+        if (priceFilter === 'under100' && lowest > 100) return false;
+        if (priceFilter === 'above100' && lowest <= 100) return false;
+        return true;
+      });
+
+      const userBookings = bookings.filter(b => b.userId === currentUser?.id || b.userEmail === currentUser?.email);
+
+      if (currentTab === 'my-bookings') {
+        return (
+          <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '32px 24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+              <div>
+                <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', fontWeight: 600 }}>Attendee Portal</span>
+                <h1 style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>My Confirmed Bookings</h1>
+              </div>
+              <button onClick={onLogout} className="btn-danger">
+                🚪 Logout
+              </button>
+            </div>
+
+            {userBookings.length === 0 ? (
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '60px', textAlign: 'center', color: 'var(--text-dim)' }}>
+                No active bookings found. Explore the events tab to book tickets.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+                {userBookings.map(b => (
+                  <div key={b.id} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+                      <span style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-dim)' }}>{b.bookingRef}</span>
+                      <span style={{ fontSize: '11px', color: b.status === 'confirmed' ? '#22c55e' : '#ef4444', fontWeight: 600 }}>● {b.status}</span>
+                    </div>
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px' }}>{b.eventTitle}</h3>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+                      <div>📅 {b.eventDate} ({b.eventTime})</div>
+                      <div>📍 {b.eventLocation}</div>
+                      <div>🎫 {b.tierName} x{b.quantity} (${b.totalAmount})</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={() => onViewPass(b)} className="btn-primary" style={{ flex: 1, padding: '7px' }}>
+                        🎟️ View QR Pass
+                      </button>
+                      {b.status === 'confirmed' && (
+                        <button onClick={() => onCancelBooking(b.id)} className="btn-secondary" style={{ color: '#ef4444', padding: '7px 12px' }}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      return (
+        <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '32px 24px' }}>
+          {/* Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+            <div>
+              <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', fontWeight: 600 }}>User Attendee Explorer</span>
+              <h1 style={{ fontSize: '26px', fontWeight: 800, marginTop: '4px' }}>Browse & Book Events</h1>
+            </div>
+            <button onClick={onLogout} className="btn-danger">
+              🚪 Logout
+            </button>
+          </div>
+
+          {/* Search Bar & Filters */}
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px', marginBottom: '28px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <input
+              type="text"
+              className="input-minimal"
+              placeholder="Search events by title, venue, speaker or keyword..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ height: '42px', fontSize: '14px' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>
+                {categories.map(c => (
+                  <button
+                    key={c}
+                    onClick={() => setCategory(c)}
+                    style={{
+                      background: category === c ? 'var(--text-main)' : 'var(--bg-surface-elevated)',
+                      color: category === c ? 'var(--bg-main)' : 'var(--text-muted)',
+                      border: '1px solid var(--border-color)',
+                      padding: '5px 12px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+              <select
+                className="input-minimal"
+                value={priceFilter}
+                onChange={(e) => setPriceFilter(e.target.value)}
+                style={{ width: 'auto', padding: '6px 12px', fontSize: '12px' }}
+              >
+                <option value="all">All Prices</option>
+                <option value="free">Free</option>
+                <option value="under100">Under $100</option>
+                <option value="above100">$100 & Above</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Event Cards Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '24px' }}>
+            {filteredEvents.map(evt => {
+              const lowest = evt.tiers ? Math.min(...evt.tiers.map(t => t.price)) : 0;
+              return (
+                <div key={evt.id} style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                  <img src={evt.banner} alt="" style={{ width: '100%', height: '160px', objectFit: 'cover' }} />
+                  <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <span className="badge-tag">{evt.category}</span>
+                      <span style={{ fontSize: '12px', fontWeight: 700 }}>${lowest}</span>
+                    </div>
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px' }}>{evt.title}</h3>
+                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '14px', lineHeight: 1.4, flex: 1 }}>{evt.subtitle || evt.description}</p>
+                    <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '14px' }}>
+                      <div>📅 {evt.date} • {evt.time.split(' - ')[0]}</div>
+                      <div>📍 {evt.location}</div>
+                    </div>
+                    <button onClick={() => onBook(evt)} className="btn-primary" style={{ width: '100%', padding: '9px' }}>
+                      Book Tickets
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // --- VIEW: ORGANIZER DASHBOARD (EVENT ADMIN) ---
+    function OrganizerDashboardView({ events, bookings, currentUser, onOpenCreate, onDeleteEvent, onLogout }) {
+      const [searchQuery, setSearchQuery] = useState('');
+      const [selectedRosterEvent, setSelectedRosterEvent] = useState(null);
+
+      const myEvents = events.filter(e => e.organizerId === currentUser?.id || currentUser?.role === 'admin' || e.organizerName === currentUser?.organization);
+      const myEventIds = myEvents.map(e => e.id);
+      const myBookings = bookings.filter(b => myEventIds.includes(b.eventId));
+      const totalTickets = myBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
+      const totalRevenue = myBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
+
+      const filtered = myEvents.filter(e => e.title.toLowerCase().includes(searchQuery.toLowerCase()) || e.location.toLowerCase().includes(searchQuery.toLowerCase()));
+
+      return (
+        <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '32px 24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
+            <div>
+              <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', fontWeight: 600 }}>Event Admin Portal</span>
+              <h1 style={{ fontSize: '26px', fontWeight: 800, marginTop: '4px' }}>Organizer Studio</h1>
+            </div>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button onClick={onOpenCreate} className="btn-primary" style={{ padding: '10px 18px' }}>
+                + Create New Event
+              </button>
+              <button onClick={onLogout} className="btn-danger">
+                🚪 Logout
+              </button>
+            </div>
+          </div>
+
+          {/* Minimalist Metrics */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '24px' }}>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Hosted Events</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>{myEvents.length}</div>
+            </div>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Tickets Sold</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>{totalTickets}</div>
+            </div>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Gross Revenue</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>${totalRevenue.toLocaleString()}</div>
+            </div>
+          </div>
+
+          {/* Search Bar */}
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px', marginBottom: '20px' }}>
+            <input
+              type="text"
+              className="input-minimal"
+              placeholder="Search your events by title or venue..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          {/* Events Table */}
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ background: 'var(--bg-surface-elevated)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-dim)', fontSize: '11px', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '12px 16px' }}>Event</th>
+                  <th style={{ padding: '12px 16px' }}>Date</th>
+                  <th style={{ padding: '12px 16px' }}>Sales</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(evt => {
+                  const evBookings = bookings.filter(b => b.eventId === evt.id);
+                  const revenue = evBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
+                  return (
+                    <tr key={evt.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '14px 16px' }}>
+                        <div style={{ fontWeight: 600 }}>{evt.title}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{evt.location}</div>
+                      </td>
+                      <td style={{ padding: '14px 16px', color: 'var(--text-muted)' }}>{evt.date}</td>
+                      <td style={{ padding: '14px 16px' }}>
+                        <strong>${revenue}</strong> ({evBookings.length} bookings)
+                      </td>
+                      <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                        <button onClick={() => setSelectedRosterEvent(evt)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11px', marginRight: '6px' }}>
+                          Attendees
+                        </button>
+                        <button onClick={() => onDeleteEvent(evt.id)} style={{ background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer' }}>
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Attendee Roster Modal */}
+          {selectedRosterEvent && (
+            <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', width: '100%', maxWidth: '600px', padding: '24px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700 }}>Attendees: {selectedRosterEvent.title}</h3>
+                  <button onClick={() => setSelectedRosterEvent(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+                </div>
+                <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '16px' }}>
+                  {bookings.filter(b => b.eventId === selectedRosterEvent.id).length === 0 ? (
+                    <div style={{ color: 'var(--text-dim)', textAlign: 'center', padding: '30px' }}>No bookings for this event yet.</div>
+                  ) : (
+                    bookings.filter(b => b.eventId === selectedRosterEvent.id).map(b => (
+                      <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-color)', fontSize: '12px' }}>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{b.userName} ({b.userEmail})</div>
+                          <div style={{ color: 'var(--text-dim)' }}>{b.tierName} • Ref: {b.bookingRef}</div>
+                        </div>
+                        <div style={{ fontWeight: 700 }}>${b.totalAmount}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <button onClick={() => setSelectedRosterEvent(null)} className="btn-secondary" style={{ width: '100%' }}>Close</button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // --- VIEW: PLATFORM ADMIN DASHBOARD ---
+    function AdminDashboardView({ events, bookings, users, onDeleteEvent, onResetSeeds, onLogout }) {
+      const [searchQuery, setSearchQuery] = useState('');
+      const totalGMV = bookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
+
+      const filteredEvents = events.filter(e => e.title.toLowerCase().includes(searchQuery.toLowerCase()) || e.organizerName.toLowerCase().includes(searchQuery.toLowerCase()));
+
+      return (
+        <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '32px 24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', fontWeight: 600 }}>Super Admin Governance</span>
+              <h1 style={{ fontSize: '26px', fontWeight: 800, marginTop: '4px' }}>Platform Master Overview</h1>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={onResetSeeds} className="btn-secondary" style={{ fontSize: '12px' }}>
+                🔄 Reset Demo State
+              </button>
+              <button onClick={onLogout} className="btn-danger">
+                🚪 Logout
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '24px' }}>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Gross Volume</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>${totalGMV.toLocaleString()}</div>
+            </div>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total Events</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>{events.length}</div>
+            </div>
+            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Users Registered</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>{users.length}</div>
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px', marginBottom: '20px' }}>
+            <input
+              type="text"
+              className="input-minimal"
+              placeholder="Search platform events, organizers, or IDs..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '10px', overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ background: 'var(--bg-surface-elevated)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-dim)', fontSize: '11px', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '12px 16px' }}>Event</th>
+                  <th style={{ padding: '12px 16px' }}>Organizer</th>
+                  <th style={{ padding: '12px 16px' }}>Category</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEvents.map(evt => (
+                  <tr key={evt.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '12px 16px', fontWeight: 600 }}>{evt.title}</td>
+                    <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>{evt.organizerName}</td>
+                    <td style={{ padding: '12px 16px' }}><span className="badge-tag">{evt.category}</span></td>
+                    <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                      <button onClick={() => onDeleteEvent(evt.id)} style={{ background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer' }}>
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    // --- VIEW: BOOKING & PAYMENT MODAL ---
+    function BookingModalView({ event, currentUser, onClose, onSubmitBooking, onViewPass }) {
+      const [step, setStep] = useState(1);
+      const [tierId, setTierId] = useState(event?.tiers?.[0]?.id || '');
+      const [qty, setQty] = useState(1);
+      const [name, setName] = useState(currentUser?.name || 'Alex Rivera');
+      const [email, setEmail] = useState(currentUser?.email || 'alex.rivera@gmail.com');
+      const [cardNumber, setCardNumber] = useState('4242 •••• •••• 4242');
+      const [isProcessing, setIsProcessing] = useState(false);
+      const [confirmedBooking, setConfirmedBooking] = useState(null);
+
+      const tier = event.tiers?.find(t => t.id === tierId) || event.tiers?.[0];
+      const total = tier ? tier.price * qty : 0;
+
+      const handlePay = async () => {
+        setIsProcessing(true);
+        try {
+          const bkg = await onSubmitBooking({
+            eventId: event.id,
+            tierId,
+            quantity: qty,
+            attendee: { name, email },
+            paymentInfo: { method: 'card', card: cardNumber }
+          });
+          setConfirmedBooking(bkg);
+          setStep(3);
+        } catch (e) {
+          alert('Payment failed: ' + e.message);
+        } finally {
+          setIsProcessing(false);
+        }
+      };
+
+      return (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+          <div className="animate-fade-in" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '14px', width: '100%', maxWidth: '500px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700 }}>
+                {step === 1 && 'Select Pass & Details'}
+                {step === 2 && 'Simulated Payment'}
+                {step === 3 && 'Booking Confirmed!'}
+              </h3>
+              <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            {step === 1 && (
+              <div>
+                <div style={{ background: 'var(--bg-surface-elevated)', padding: '12px', borderRadius: '8px', marginBottom: '16px', fontSize: '13px' }}>
+                  <strong>{event.title}</strong>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '11px', marginTop: '2px' }}>{event.date} • {event.location}</div>
+                </div>
+
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginBottom: '6px' }}>SELECT TIER</label>
+                  {event.tiers?.map(t => (
+                    <div
+                      key={t.id}
+                      onClick={() => setTierId(t.id)}
+                      style={{
+                        padding: '10px 14px',
+                        border: tierId === t.id ? '1px solid var(--text-main)' : '1px solid var(--border-color)',
+                        background: tierId === t.id ? 'var(--bg-subtle)' : 'transparent',
+                        borderRadius: '8px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        marginBottom: '6px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '13px' }}>{t.name}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{t.description}</div>
+                      </div>
+                      <div style={{ fontWeight: 700 }}>${t.price}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '12px' }}>Quantity</span>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button onClick={() => setQty(Math.max(1, qty - 1))} className="btn-secondary" style={{ padding: '2px 8px' }}>-</button>
+                    <span style={{ fontWeight: 700 }}>{qty}</span>
+                    <button onClick={() => setQty(Math.min(5, qty + 1))} className="btn-secondary" style={{ padding: '2px 8px' }}>+</button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
+                  <input type="text" className="input-minimal" placeholder="Full Name" value={name} onChange={e => setName(e.target.value)} />
+                  <input type="email" className="input-minimal" placeholder="Email Address" value={email} onChange={e => setEmail(e.target.value)} />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
+                  <div>Total: <strong style={{ fontSize: '18px' }}>${total}</strong></div>
+                  <button onClick={() => setStep(2)} className="btn-primary">Proceed to Payment →</button>
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div>
+                <div style={{ background: 'var(--bg-surface-elevated)', padding: '14px', borderRadius: '8px', marginBottom: '16px', fontSize: '13px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{tier.name} (x{qty})</span>
+                    <strong>${total}</strong>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <label style={{ fontSize: '11px', color: 'var(--text-dim)' }}>CARD NUMBER (SIMULATED)</label>
+                  <input type="text" className="input-minimal" value={cardNumber} onChange={e => setCardNumber(e.target.value)} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <input type="text" className="input-minimal" defaultValue="12/28" />
+                    <input type="password" className="input-minimal" defaultValue="884" />
+                  </div>
+                </div>
+
+                <div style={{ fontSize: '11px', color: 'var(--text-dim)', textAlign: 'center', marginBottom: '16px' }}>
+                  🔒 256-Bit SSL Mock Encrypted Checkout
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button onClick={() => setStep(1)} className="btn-secondary" style={{ flex: 1 }}>Back</button>
+                  <button onClick={handlePay} disabled={isProcessing} className="btn-primary" style={{ flex: 2 }}>
+                    {isProcessing ? 'Authorizing Payment...' : `Confirm & Pay $${total}`}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {step === 3 && confirmedBooking && (
+              <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                <div style={{ fontSize: '36px', marginBottom: '8px' }}>✅</div>
+                <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Payment Complete!</h3>
+                <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+                  Booking Ref: <strong>{confirmedBooking.bookingRef}</strong> • 24h reminder scheduled.
+                </p>
+                <button onClick={() => { onClose(); onViewPass(confirmedBooking); }} className="btn-primary" style={{ width: '100%', padding: '10px' }}>
+                  🎟️ View E-Ticket QR Pass
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // --- VIEW: TICKET QR PASS MODAL ---
+    function TicketPassModalView({ booking, onClose, onToggleReminder }) {
+      return (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110, padding: '16px' }}>
+          <div className="animate-fade-in" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '16px', width: '100%', maxWidth: '420px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '14px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700 }}>🎟️ Admission Voucher</span>
+              <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px', marginBottom: '16px' }}>
+              <div style={{ fontSize: '10px', color: 'var(--text-dim)', fontFamily: 'monospace' }}>REF: {booking.bookingRef}</div>
+              <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '4px 0' }}>{booking.eventTitle}</h3>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{booking.eventDate} • {booking.eventLocation}</div>
+              <div style={{ fontSize: '12px', marginTop: '6px' }}>Attendee: <strong>{booking.userName}</strong> ({booking.tierName})</div>
+            </div>
+
+            {/* Simulated QR Code */}
+            <div style={{ background: '#fff', padding: '14px', borderRadius: '10px', textAlign: 'center', marginBottom: '16px' }}>
+              <svg width="130" height="130" viewBox="0 0 100 100" fill="#000">
+                <rect x="5" y="5" width="26" height="26" fill="black" />
+                <rect x="8" y="8" width="20" height="20" fill="white" />
+                <rect x="12" y="12" width="12" height="12" fill="black" />
+                <rect x="69" y="5" width="26" height="26" fill="black" />
+                <rect x="72" y="8" width="20" height="20" fill="white" />
+                <rect x="76" y="12" width="12" height="12" fill="black" />
+                <rect x="5" y="69" width="26" height="26" fill="black" />
+                <rect x="8" y="72" width="20" height="20" fill="white" />
+                <rect x="12" y="76" width="12" height="12" fill="black" />
+                <rect x="36" y="12" width="8" height="6" />
+                <rect x="48" y="24" width="12" height="6" />
+                <rect x="36" y="44" width="14" height="8" />
+                <rect x="64" y="44" width="10" height="10" />
+                <rect x="42" y="72" width="16" height="8" />
+                <rect x="68" y="70" width="14" height="14" />
+              </svg>
+              <div style={{ fontSize: '10px', color: '#555', fontFamily: 'monospace', marginTop: '4px' }}>SCAN FOR VENUE GATE ADMISSION</div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={() => window.print()} className="btn-primary" style={{ flex: 1 }}>Print / Save</button>
+              <button onClick={onClose} className="btn-secondary" style={{ flex: 1 }}>Done</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // --- VIEW: CREATE EVENT MODAL ---
+    function CreateEventModalView({ onClose, onSubmit }) {
+      const [title, setTitle] = useState('');
+      const [category, setCategory] = useState('Technology');
+      const [date, setDate] = useState('2026-12-15');
+      const [time, setTime] = useState('10:00 AM - 04:00 PM EST');
+      const [location, setLocation] = useState('Metropolitan Center, New York');
+      const [price, setPrice] = useState(85);
+      const [desc, setDesc] = useState('');
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        onSubmit({
+          title,
+          category,
+          date,
+          time,
+          location,
+          description: desc,
+          banner: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&auto=format&fit=crop&q=80',
+          tiers: [
+            { id: `t-${Date.now()}`, name: 'General Admission', price: Number(price), total: 200, available: 200, description: 'Standard pass' }
+          ]
+        });
+      };
+
+      return (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+          <form onSubmit={handleSave} className="animate-fade-in" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '14px', width: '100%', maxWidth: '520px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700 }}>Create New Event</h3>
+              <button type="button" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
+              <div>
+                <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>EVENT TITLE</label>
+                <input required type="text" className="input-minimal" placeholder="e.g. Distributed Cloud Summit" value={title} onChange={e => setTitle(e.target.value)} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>CATEGORY</label>
+                  <select className="input-minimal" value={category} onChange={e => setCategory(e.target.value)}>
+                    <option value="Technology">Technology</option>
+                    <option value="Design">Design</option>
+                    <option value="Finance">Finance</option>
+                    <option value="Startups">Startups</option>
+                    <option value="Workshops">Workshops</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>DATE</label>
+                  <input required type="date" className="input-minimal" value={date} onChange={e => setDate(e.target.value)} />
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>VENUE / LOCATION</label>
+                <input required type="text" className="input-minimal" value={location} onChange={e => setLocation(e.target.value)} />
+              </div>
+              <div>
+                <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>TICKET PRICE ($)</label>
+                <input required type="number" min="0" className="input-minimal" value={price} onChange={e => setPrice(e.target.value)} />
+              </div>
+              <div>
+                <label style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>DESCRIPTION</label>
+                <textarea required rows="3" className="input-minimal" placeholder="Provide overview..." value={desc} onChange={e => setDesc(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button type="button" onClick={onClose} className="btn-secondary" style={{ flex: 1 }}>Cancel</button>
+              <button type="submit" className="btn-primary" style={{ flex: 2 }}>Publish Event</button>
+            </div>
+          </form>
+        </div>
+      );
+    }
+
+    // --- VIEW: NOTIFICATIONS / REMINDERS DRAWER ---
+    function NotificationsDrawerView({ notifications, onClose, onMarkAllRead, onDismiss }) {
+      return (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', justifyContent: 'flex-end', zIndex: 120 }}>
+          <div className="animate-fade-in" style={{ background: 'var(--bg-surface)', borderLeft: '1px solid var(--border-color)', width: '100%', maxWidth: '380px', height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 700 }}>⏰ Reminders & Alerts</h3>
+              <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+            <div style={{ padding: '10px 20px', display: 'flex', justifyContent: 'flex-end' }}>
+              <button onClick={onMarkAllRead} style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', fontSize: '11px', cursor: 'pointer' }}>Mark all read</button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {notifications.length === 0 ? (
+                <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '40px 0' }}>No reminders currently.</div>
+              ) : (
+                notifications.map(n => (
+                  <div key={n.id} style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 700 }}>{n.title}</span>
+                      <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>{n.time}</span>
+                    </div>
+                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>{n.message}</p>
+                    <button onClick={() => onDismiss(n.id)} style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', fontSize: '10px', marginTop: '6px', cursor: 'pointer' }}>Dismiss</button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Mount to DOM
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
